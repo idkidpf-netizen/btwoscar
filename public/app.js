@@ -126,28 +126,46 @@ tick(); setInterval(tick, 15000);
 let entered = false;
 const letters = [...$("#intro h1").children];
 letters.forEach((l, i) => { l.style.animation = "none"; anim(l, [{ opacity: 0, transform: "translateY(.7em) rotateX(-90deg) scale(.6)", filter: "blur(24px)" }, { opacity: 1, transform: "none", filter: "blur(0)" }], 1500, spring, 300 + i * 130); });
-anim($("#o"), [{ textShadow: "0 0 0 transparent", scale: 1 }, { textShadow: "0 0 50px var(--sun)", scale: 1.18, offset: .5 }, { textShadow: "0 0 0 transparent", scale: 1 }], 1400, "ease-in-out", 2500);
+anim($("#o"), [{ scale: 1 }, { scale: 1.12, offset: .5 }, { scale: 1 }], 800, "ease-in-out", 1800);
+// Zoom dessiné sur un canvas : texte net, et le trou du O avance exactement avec lui.
 async function enter() {
   if (entered) return; entered = true;
   letters.forEach(l => l.getAnimations().forEach(a => a.finish()));
-  const o = $("#o").getBoundingClientRect(), x = o.x + o.width / 2, y = o.y + o.height * .58, h = $("#intro h1").getBoundingClientRect();
-  $("#intro h1").style.transformOrigin = `${x - h.x}px ${y - h.y}px`;
-  // Zoom exponentiel : la vitesse perçue reste régulière, et le bureau apparaît dans le trou du O.
-  const far = Math.hypot(innerWidth, innerHeight), r0 = o.width * .3, end = far / r0;
-  const steps = Array.from({ length: 41 }, (_, i) => { const t = i / 40, e = t < .5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2; return end ** e; });
-  const run = (e, frames) => e.animate(frames, { duration: calm ? 1 : 3400, fill: "forwards" });
-  run($("#intro h1"), steps.map(k => ({ transform: `scale(${k})` })));
-  run($("#intro button"), [{ opacity: 1 }, { opacity: 0, offset: .15 }, { opacity: 0 }]);
-  anim($(".wall"), [{ transform: "scale(2.2) rotate(12deg)" }, { transform: "none" }], 4200, smooth);
-  await run($("#desk"), steps.map((k, i) => ({ clipPath: `circle(${i ? Math.min(r0 * k, far) : 0}px at ${x}px ${y}px)` }))).finished;
-  $("#desk").getAnimations().forEach(a => a.cancel()); $("#desk").style.clipPath = "none"; $("#intro").remove();
+  await document.fonts.ready;
+  const W = innerWidth, H = innerHeight, dpr = Math.min(devicePixelRatio, 2);
+  const c = el("canvas", { width: W * dpr, height: H * dpr }), g = c.getContext("2d"), css = getComputedStyle($("#intro h1"));
+  c.style.cssText = "position:absolute;inset:0;width:100%;height:100%";
+  g.font = `${css.fontWeight} ${css.fontSize} ${css.fontFamily}`;
+  const glyphs = letters.map(l => { const r = l.getBoundingClientRect(), t = l.textContent, m = g.measureText(t); return { t, m, x: r.left, y: r.top + (r.height - m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 2 + m.fontBoundingBoxAscent, color: getComputedStyle(l).color }; });
+  const o = glyphs[3], x = o.x + (o.m.actualBoundingBoxRight - o.m.actualBoundingBoxLeft) / 2, y = o.y - (o.m.actualBoundingBoxAscent - o.m.actualBoundingBoxDescent) / 2;
+  const rx = (o.m.actualBoundingBoxRight + o.m.actualBoundingBoxLeft) * .217, ry = (o.m.actualBoundingBoxAscent + o.m.actualBoundingBoxDescent) * .29;
+  const end = Math.hypot(W, H) / Math.min(rx, ry) * 1.05, bg = getComputedStyle(document.body).backgroundColor, DURATION = 1700;
+  function draw(t) {
+    const k = end ** (t * t * (3 - 2 * t)), open = Math.min(1, t * 4);
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.globalCompositeOperation = "source-over";
+    g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    g.translate(x, y); g.scale(k, k); g.translate(-x, -y);
+    for (const q of glyphs) { g.fillStyle = q.color; g.fillText(q.t, q.x, q.y); }
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.globalCompositeOperation = "destination-out";
+    g.beginPath(); g.ellipse(x, y, rx * k * open, ry * k * open, 0, 0, Math.PI * 2); g.fill();
+  }
+  draw(0);
+  $("#intro").replaceChildren(c); $("#desk").style.clipPath = "none";
   slide();
-  anim($("#tabs"), [{ translate: "-50% -160%", scale: .6 }, { translate: "-50% 0", scale: 1 }], 1200);
-  reveal([...$("#s-home").querySelectorAll("h1, .lead, .app")]);
-  setTimeout(() => go(location.hash.slice(1)), 700);
+  anim($("#s-home"), [{ transform: "scale(1.18)" }, { transform: "none" }], DURATION + 300, smooth);
+  anim($("#tabs"), [{ translate: "-50% -160%", scale: .6 }, { translate: "-50% 0", scale: 1 }], 900, spring, DURATION * .7);
+  await new Promise(done => {
+    let start;
+    requestAnimationFrame(function frame(now) {
+      start ??= now; const t = Math.min(1, (now - start) / DURATION);
+      draw(t); t < 1 ? requestAnimationFrame(frame) : done();
+    });
+  });
+  $("#intro").remove();
+  go(location.hash.slice(1));
 }
 $("#intro").onclick = enter;
-setTimeout(enter, 4200);
+setTimeout(enter, 2800);
 addEventListener("pointermove", e => { if (!calm) $(".wall").style.translate = `${(e.clientX / innerWidth - .5) * -40}px ${(e.clientY / innerHeight - .5) * -40}px`; });
 (async () => {
   try {
