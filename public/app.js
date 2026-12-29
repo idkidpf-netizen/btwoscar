@@ -3,6 +3,15 @@ const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.crea
 const post = (url, data) => fetch(url, { method: "POST", body: JSON.stringify(data || {}) }).then(async r => { if (!r.ok) throw 0; return r.json(); });
 const store = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch { return null; } };
 const visitor = store("v") || crypto.randomUUID(); store("v", visitor);
+const reduced = matchMedia("(prefers-reduced-motion:reduce)").matches, calm = reduced && store("anim") !== "on";
+if (!calm) document.documentElement.classList.add("motion");
+// Courbe à ressort, calculée comme un oscillateur amorti.
+const spring = CSS.supports("animation-timing-function", "linear(0,1)") ? `linear(${Array.from({ length: 60 }, (_, i) => { const t = i / 59; return (1 - Math.exp(-7.5 * t) * (Math.cos(9 * t) + .83 * Math.sin(9 * t))).toFixed(4); })},1)` : "cubic-bezier(.3,1.3,.4,1)";
+const smooth = "cubic-bezier(.32,.72,0,1)";
+function anim(e, frames, duration = 800, easing = spring, delay = 0) { return e.animate(frames, { duration: calm ? 1 : duration, delay: calm ? 0 : delay, easing, fill: "backwards" }); }
+const reveal = list => list.forEach((e, i) => anim(e, [{ opacity: 0, transform: "translateY(40px) scale(.86)", filter: "blur(12px)" }, { opacity: 1, transform: "none", filter: "blur(0)" }], 900, spring, 120 + Math.min(i, 14) * 70));
+let origin;
+addEventListener("click", e => { const t = e.target.closest(".doc,.tile"); if (t) origin = t.getBoundingClientRect(); }, true);
 const cache = new Map();
 async function assemble(url) {
   if (!url.startsWith("/media/")) return url;
@@ -34,13 +43,23 @@ function likeButton(p) {
   return b;
 }
 function modal(content, list, i, open) {
-  const d = $("#view"), close = el("button", { className: "ghost", textContent: "Fermer", onclick: () => d.close() });
-  const bar = el("div", { className: "bar" }, close);
-  if (list.length > 1) bar.append(el("button", { className: "ghost", textContent: "Précédent", onclick: () => open((i - 1 + list.length) % list.length) }), el("button", { className: "ghost", textContent: "Suivant", onclick: () => open((i + 1) % list.length) }));
+  const d = $("#view"), was = d.open, from = origin;
+  const inset = () => from ? `inset(${from.top}px ${innerWidth - from.right}px ${innerHeight - from.bottom}px ${from.left}px round 16px)` : "inset(45% 45% 45% 45% round 40px)";
+  const shut = async () => { await anim(d, [{ clipPath: "inset(0px 0px 0px 0px round 0px)", opacity: 1 }, { clipPath: inset(), opacity: 0 }], 550, smooth).finished; d.close(); };
+  const go = step => open((i + step + list.length) % list.length, step);
+  const bar = el("div", { className: "bar" }, el("button", { className: "ghost", textContent: "Fermer", onclick: shut }));
+  if (list.length > 1) bar.append(el("button", { className: "ghost", textContent: "Précédent", onclick: () => go(-1) }), el("button", { className: "ghost", textContent: "Suivant", onclick: () => go(1) }));
   d.replaceChildren(bar, content);
   d.onclose = () => d.replaceChildren();
-  d.onkeydown = e => { if (e.key === "ArrowLeft") open((i - 1 + list.length) % list.length); if (e.key === "ArrowRight") open((i + 1) % list.length); };
-  if (!d.open) d.showModal();
+  d.oncancel = e => { e.preventDefault(); shut(); };
+  d.onkeydown = e => { if (e.key === "ArrowLeft") go(-1); if (e.key === "ArrowRight") go(1); };
+  const main = content.querySelector(".canvas") || content;
+  if (!was) {
+    d.showModal();
+    anim(d, [{ clipPath: inset() }, { clipPath: "inset(0px 0px 0px 0px round 0px)" }], 800, smooth);
+    anim(main, [{ transform: "scale(.6)", opacity: 0 }, { transform: "none", opacity: 1 }], 1000, spring, 120);
+    reveal([...content.querySelectorAll("aside > *, .tools span")]);
+  } else anim(main, [{ transform: "translateX(90px) scale(.96)", opacity: 0 }, { transform: "none", opacity: 1 }], 800);
 }
 function affiches(list) {
   const open = i => {
@@ -67,6 +86,7 @@ function montages(list) {
   const play = (p, clip) => {
     document.querySelectorAll(".clip").forEach(c => c.ariaPressed = String(c === clip));
     $("#monitor").replaceChildren(p.video ? player(p.video, p.title) : picture(p.image, p.title));
+    anim($("#monitor").firstChild, [{ opacity: 0, transform: "scale(.85)", filter: "blur(20px)" }, { opacity: 1, transform: "none", filter: "blur(0)" }], 900);
     $("#meta").replaceChildren(el("h3", { textContent: p.title }), el("p", { textContent: p.text }), likeButton(p));
   };
   $("#tl").replaceChildren(...list.map((p, i) => { const b = el("button", { className: "clip rise", onclick: () => play(p, b) }, thumb(p), el("span", { textContent: p.title })); b.style.animationDelay = i * 80 + "ms"; return b; }));
@@ -79,23 +99,38 @@ function fromDock(w, id) {
   const a = dockIcon(id).getBoundingClientRect(), b = w.getBoundingClientRect();
   return { opacity: 0, transform: `translate(${a.x + a.width / 2 - b.x - b.width / 2}px,${a.y - b.y - b.height / 2}px) scale(.08)` };
 }
-const calm = matchMedia("(prefers-reduced-motion:reduce)").matches;
-const timing = { duration: calm ? 1 : 480, easing: "cubic-bezier(.2,.9,.25,1)" };
+function toDock(w, id) {
+  const a = dockIcon(id).getBoundingClientRect(), b = w.getBoundingClientRect();
+  const x = (a.x + a.width / 2 - b.x) / b.width * 100, dx = a.x + a.width / 2 - b.x - b.width / 2, dy = a.y - b.bottom;
+  const shape = (t, l, r, bl, br) => `polygon(${l}% ${t}%, ${r}% ${t}%, ${br}% 100%, ${bl}% 100%)`;
+  return [{ clipPath: shape(0, 0, 100, 0, 100), transform: "none", opacity: 1 }, { clipPath: shape(0, 0, 100, x - 5, x + 5), transform: `translate(0px,${dy * .15}px)`, opacity: 1, offset: .4 }, { clipPath: shape(92, x - 6, x + 6, x - 3, x + 3), transform: `translate(0px,${dy + 50}px)`, opacity: .2 }];
+}
+const bounce = b => anim(b, [0, -28, 0, -12, 0, -4, 0].map(y => ({ transform: `translateY(${y}px)` })), 900, "ease-out");
 function openApp(id) {
   const w = win(id); if (!w) return;
-  if (w.hidden) { w.hidden = false; w.animate([fromDock(w, id), { opacity: 1, transform: "none" }], timing); }
+  if (w.hidden) {
+    w.hidden = false; bounce(dockIcon(id));
+    const a = dockIcon(id).getBoundingClientRect(), b = w.getBoundingClientRect();
+    anim(w, [{ opacity: 0, transform: `translate(${a.x + a.width / 2 - b.x - b.width / 2}px,${a.y - b.y - b.height / 2}px) scale(.05)`, filter: "blur(10px)" }, { opacity: 1, transform: "none", filter: "blur(0)" }], 1000);
+    reveal([...w.querySelectorAll(".hello > *, .menubar, h3, .doc, .tile, .clip, .program, form > *")]);
+  }
   dockIcon(id).classList.add("on"); focusWin(w);
 }
 async function closeApp(id, quit) {
   const w = win(id);
-  await w.animate([{ opacity: 1, transform: "none" }, fromDock(w, id)], timing).finished;
-  w.hidden = true;
+  const out = quit ? [{ opacity: 1, transform: "none", filter: "blur(0)" }, { opacity: 0, transform: "scale(.88)", filter: "blur(12px)" }] : toDock(w, id);
+  await anim(w, out, quit ? 380 : 800, quit ? smooth : "cubic-bezier(.55,0,.2,1)").finished;
+  w.hidden = true; if (!quit) bounce(dockIcon(id));
   if (quit) { dockIcon(id).classList.remove("on"); if (id === "montages") { $("#monitor").replaceChildren(); $("#meta").replaceChildren(); } }
+}
+function zoomWin(w) {
+  const a = w.getBoundingClientRect(); w.classList.toggle("max"); const b = w.getBoundingClientRect();
+  anim(w, [{ transformOrigin: "0 0", transform: `translate(${a.x - b.x}px,${a.y - b.y}px) scale(${a.width / b.width},${a.height / b.height})` }, { transformOrigin: "0 0", transform: "none" }], 900);
 }
 document.querySelectorAll(".win").forEach(w => {
   const id = w.id.slice(2), bar = w.querySelector(".title");
   const dot = (c, label, fn) => el("button", { className: "dot " + c, ariaLabel: label, onclick: fn });
-  bar.prepend(dot("red", "Fermer", () => closeApp(id, true)), dot("amber", "Réduire", () => closeApp(id)), dot("green", "Agrandir", () => w.classList.toggle("max")));
+  bar.prepend(dot("red", "Fermer", () => closeApp(id, true)), dot("amber", "Réduire", () => closeApp(id)), dot("green", "Agrandir", () => zoomWin(w)));
   w.addEventListener("pointerdown", () => focusWin(w));
   bar.onpointerdown = e => {
     if (e.target !== bar || w.classList.contains("max") || innerWidth < 700) return;
@@ -113,19 +148,32 @@ tick(); setInterval(tick, 15000);
 // Entrée : on plonge dans le O.
 [..."btwoscar"].forEach((c, i) => { const s = el("span", { textContent: c, ariaHidden: "true", id: i === 3 ? "o" : "" }); s.style.setProperty("--i", i); $("h1").append(s); });
 let entered = false;
+const letters = [...$("h1").children];
+letters.forEach((l, i) => { l.style.animation = "none"; anim(l, [{ opacity: 0, transform: "translateY(.7em) rotateX(-90deg) scale(.6)", filter: "blur(24px)" }, { opacity: 1, transform: "none", filter: "blur(0)" }], 1500, spring, 300 + i * 130); });
+anim($("#o"), [{ textShadow: "0 0 0 transparent", scale: 1 }, { textShadow: "0 0 50px var(--sun)", scale: 1.18, offset: .5 }, { textShadow: "0 0 0 transparent", scale: 1 }], 1400, "ease-in-out", 2500);
 async function enter() {
   if (entered) return; entered = true;
-  const o = $("#o").getBoundingClientRect(), x = o.x + o.width / 2, y = o.y + o.height * .6, h = $("h1").getBoundingClientRect();
+  letters.forEach(l => l.getAnimations().forEach(a => a.finish()));
+  const o = $("#o").getBoundingClientRect(), x = o.x + o.width / 2, y = o.y + o.height * .58, h = $("h1").getBoundingClientRect();
   $("h1").style.transformOrigin = `${x - h.x}px ${y - h.y}px`;
-  const t = { duration: calm ? 1 : 1500, easing: "cubic-bezier(.7,0,.25,1)", fill: "forwards" };
-  $("h1").animate([{ transform: "scale(1)" }, { transform: "scale(28)" }], t);
-  await $("#desk").animate([{ clipPath: `circle(0px at ${x}px ${y}px)` }, { clipPath: `circle(160vmax at ${x}px ${y}px)` }], t).finished;
-  $("#desk").style.clipPath = "none"; $("#intro").remove();
-  document.body.classList.add("ready");
-  openApp(location.hash.slice(1) || "bienvenue");
+  // Zoom exponentiel : la vitesse perçue reste régulière, et le bureau apparaît dans le trou du O.
+  const far = Math.hypot(innerWidth, innerHeight), r0 = o.width * .3, end = far / r0;
+  const steps = Array.from({ length: 41 }, (_, i) => { const t = i / 40, e = t < .5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2; return end ** e; });
+  const run = (e, frames) => e.animate(frames, { duration: calm ? 1 : 3400, fill: "forwards" });
+  run($("h1"), steps.map(k => ({ transform: `scale(${k})` })));
+  run($("#intro button"), [{ opacity: 1 }, { opacity: 0, offset: .15 }, { opacity: 0 }]);
+  anim($(".wall"), [{ transform: "scale(2.2) rotate(12deg)", filter: "blur(30px)" }, { transform: "none", filter: "blur(0)" }], 4200, smooth);
+  await run($("#desk"), steps.map((k, i) => ({ clipPath: `circle(${i ? Math.min(r0 * k, far) : 0}px at ${x}px ${y}px)` }))).finished;
+  $("#desk").getAnimations().forEach(a => a.cancel()); $("#desk").style.clipPath = "none"; $("#intro").remove();
+  anim($(".top"), [{ transform: "translateY(-100%)" }, { transform: "none" }], 1000);
+  anim($("#dock"), [{ translate: "-50% 140%" }, { translate: "-50% 0" }], 1100);
+  icons.forEach((b, i) => anim(b, [{ scale: 0, rotate: "-30deg" }, { scale: 1, rotate: "0deg" }], 900, spring, 250 + i * 90));
+  setTimeout(() => openApp(location.hash.slice(1) || "bienvenue"), calm ? 0 : 750);
 }
+if (reduced) $("#intro").append(el("button", { className: "ghost", textContent: calm ? "Activer les animations" : "Réduire les animations", onclick: e => { e.stopPropagation(); store("anim", calm ? "on" : "off"); location.reload(); } }));
 $("#intro").onclick = enter;
-setTimeout(enter, 2600);
+setTimeout(enter, calm ? 2500 : 4200);
+addEventListener("pointermove", e => { if (!calm) $(".wall").style.translate = `${(e.clientX / innerWidth - .5) * -40}px ${(e.clientY / innerHeight - .5) * -40}px`; });
 (async () => {
   try {
     const seen = "seen" + new Date().toDateString();
