@@ -96,3 +96,12 @@ blockquote{border:0;background:#ffffff14;border-radius:24px;padding:16px 20px;wi
 @media(max-width:700px){.program{flex-direction:column}#meta{width:auto}.apps{gap:18px}.app span{width:80px;height:80px;border-radius:26px}}
 input[type=range]{background:none;border:0;box-shadow:none;backdrop-filter:none;padding:0}#size{width:220px}
 #intro{z-index:100000}
+.socials{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}.socials>*{padding:16px 24px;border-radius:99px;text-decoration:none;color:var(--ink);font-weight:600}
+.art{position:relative;max-width:100%;line-height:0}.art img{display:block;max-width:100%;max-height:70vh}.art canvas{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;touch-action:none}
+.tools button{width:36px;height:36px;padding:0;background:#ffffff14;color:var(--ink)}button[aria-pressed=true]{background:var(--blue);color:#0f1b33}
+aside input[type=color]{width:100%;height:38px;padding:4px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.chips button{padding:6px 12px;font-size:13px;background:#ffffff1c;color:var(--ink)}.chips button[aria-pressed=true]{background:var(--sun);color:#0f1b33}.chips input{width:170px;padding:6px 14px;font-size:13px}
+.screen{flex:1;position:relative;display:flex;min-width:0;min-height:0}#overlay{position:absolute;z-index:1;left:0;right:0;bottom:12%;text-align:center;font:800 clamp(1.4rem,4vw,3rem) "Bricolage Grotesque",sans-serif;text-shadow:0 2px 14px #000;pointer-events:none}
+#tl .clip{flex-grow:var(--g,1)}#tl .clip:hover,#tl .clip:focus-visible{flex-grow:calc(var(--g,1) * 3)}
+@media(max-width:700px){.editor{grid-template-rows:auto 1fr 35%}.tools{display:flex;flex-direction:row;justify-content:center;flex-wrap:wrap;padding:6px}.screen{min-height:220px;flex:none}.program{height:auto}}
+.program{height:38vh}#toolbar{margin:10px 0}
