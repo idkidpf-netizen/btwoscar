@@ -3,8 +3,8 @@ const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.crea
 const post = (url, data) => fetch(url, { method: "POST", body: JSON.stringify(data || {}) }).then(async r => { if (!r.ok) throw 0; return r.json(); });
 const store = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch { return null; } };
 const visitor = store("v") || crypto.randomUUID(); store("v", visitor);
-const reduced = matchMedia("(prefers-reduced-motion:reduce)").matches, calm = reduced && store("anim") !== "on";
-if (!calm) document.documentElement.classList.add("motion");
+const calm = false;
+document.documentElement.classList.add("motion");
 // Courbe à ressort, calculée comme un oscillateur amorti.
 const spring = CSS.supports("animation-timing-function", "linear(0,1)") ? `linear(${Array.from({ length: 60 }, (_, i) => { const t = i / 59; return (1 - Math.exp(-7.5 * t) * (Math.cos(9 * t) + .83 * Math.sin(9 * t))).toFixed(4); })},1)` : "cubic-bezier(.3,1.3,.4,1)";
 const smooth = "cubic-bezier(.32,.72,0,1)";
@@ -91,88 +91,63 @@ function montages(list) {
   };
   $("#tl").replaceChildren(...list.map((p, i) => { const b = el("button", { className: "clip rise", onclick: () => play(p, b) }, thumb(p), el("span", { textContent: p.title })); b.style.animationDelay = i * 80 + "ms"; return b; }));
 }
-// Fenêtres : ouverture depuis le dock, déplacement, premier plan.
-let z = 10;
-const win = id => document.getElementById("w-" + id), dockIcon = id => $(`#dock [data-app="${id}"]`);
-function focusWin(w) { w.style.zIndex = ++z; $("#current").textContent = w.dataset.title; }
-function fromDock(w, id) {
-  const a = dockIcon(id).getBoundingClientRect(), b = w.getBoundingClientRect();
-  return { opacity: 0, transform: `translate(${a.x + a.width / 2 - b.x - b.width / 2}px,${a.y - b.y - b.height / 2}px) scale(.08)` };
+// Espaces : chaque onglet remplace tout le site (décor, titre, adresse).
+const NAMES = { home: "Accueil", affiches: "Affiches", montages: "Montages", galerie: "Galerie", contact: "Contact", livre: "Livre d’or" };
+const space = id => document.getElementById("s-" + id);
+let current = "home", stack = 1;
+function slide() {
+  const b = $(`#tabs [data-go="${current}"]`), p = $("#pill");
+  p.style.width = b.offsetWidth + "px"; p.style.translate = b.offsetLeft + "px";
+  $("#tabs").scrollTo({ left: b.offsetLeft - 60, behavior: "smooth" });
 }
-function toDock(w, id) {
-  const a = dockIcon(id).getBoundingClientRect(), b = w.getBoundingClientRect();
-  const x = (a.x + a.width / 2 - b.x) / b.width * 100, dx = a.x + a.width / 2 - b.x - b.width / 2, dy = a.y - b.bottom;
-  const shape = (t, l, r, bl, br) => `polygon(${l}% ${t}%, ${r}% ${t}%, ${br}% 100%, ${bl}% 100%)`;
-  return [{ clipPath: shape(0, 0, 100, 0, 100), transform: "none", opacity: 1 }, { clipPath: shape(0, 0, 100, x - 5, x + 5), transform: `translate(0px,${dy * .15}px)`, opacity: 1, offset: .4 }, { clipPath: shape(92, x - 6, x + 6, x - 3, x + 3), transform: `translate(0px,${dy + 50}px)`, opacity: .2 }];
+function go(id, event) {
+  if (!NAMES[id] || id === current) return;
+  const old = space(current), next = space(id), x = event?.clientX ?? innerWidth / 2, y = event?.clientY ?? 40;
+  current = id;
+  if (id !== "montages") { $("#monitor").replaceChildren(); $("#meta").replaceChildren(); }
+  next.hidden = false; next.style.zIndex = ++stack; next.scrollTop = 0;
+  document.body.dataset.space = id;
+  document.title = `${NAMES[id]} · btwoscar`;
+  history.replaceState(null, "", id === "home" ? "/" : "#" + id);
+  slide();
+  anim(old, [{ transform: "none", filter: "blur(0)" }, { transform: "scale(.88)", filter: "blur(18px)" }], 1100, smooth);
+  anim(next, [{ clipPath: `circle(0px at ${x}px ${y}px)` }, { clipPath: `circle(${Math.hypot(innerWidth, innerHeight)}px at ${x}px ${y}px)` }], 1100, smooth)
+    .finished.then(() => { if (current !== old.id.slice(2)) old.hidden = true; });
+  reveal([...next.querySelectorAll("h1, .lead, .app, .menubar, h3, .doc, .tile, .clip, .program, form > *, blockquote")]);
 }
-const bounce = b => anim(b, [0, -28, 0, -12, 0, -4, 0].map(y => ({ transform: `translateY(${y}px)` })), 900, "ease-out");
-function openApp(id) {
-  const w = win(id); if (!w) return;
-  if (w.hidden) {
-    w.hidden = false; bounce(dockIcon(id));
-    const a = dockIcon(id).getBoundingClientRect(), b = w.getBoundingClientRect();
-    anim(w, [{ opacity: 0, transform: `translate(${a.x + a.width / 2 - b.x - b.width / 2}px,${a.y - b.y - b.height / 2}px) scale(.05)`, filter: "blur(10px)" }, { opacity: 1, transform: "none", filter: "blur(0)" }], 1000);
-    reveal([...w.querySelectorAll(".hello > *, .menubar, h3, .doc, .tile, .clip, .program, form > *")]);
-  }
-  dockIcon(id).classList.add("on"); focusWin(w);
-}
-async function closeApp(id, quit) {
-  const w = win(id);
-  const out = quit ? [{ opacity: 1, transform: "none", filter: "blur(0)" }, { opacity: 0, transform: "scale(.88)", filter: "blur(12px)" }] : toDock(w, id);
-  await anim(w, out, quit ? 380 : 800, quit ? smooth : "cubic-bezier(.55,0,.2,1)").finished;
-  w.hidden = true; if (!quit) bounce(dockIcon(id));
-  if (quit) { dockIcon(id).classList.remove("on"); if (id === "montages") { $("#monitor").replaceChildren(); $("#meta").replaceChildren(); } }
-}
-function zoomWin(w) {
-  const a = w.getBoundingClientRect(); w.classList.toggle("max"); const b = w.getBoundingClientRect();
-  anim(w, [{ transformOrigin: "0 0", transform: `translate(${a.x - b.x}px,${a.y - b.y}px) scale(${a.width / b.width},${a.height / b.height})` }, { transformOrigin: "0 0", transform: "none" }], 900);
-}
-document.querySelectorAll(".win").forEach(w => {
-  const id = w.id.slice(2), bar = w.querySelector(".title");
-  const dot = (c, label, fn) => el("button", { className: "dot " + c, ariaLabel: label, onclick: fn });
-  bar.prepend(dot("red", "Fermer", () => closeApp(id, true)), dot("amber", "Réduire", () => closeApp(id)), dot("green", "Agrandir", () => zoomWin(w)));
-  w.addEventListener("pointerdown", () => focusWin(w));
-  bar.onpointerdown = e => {
-    if (e.target !== bar || w.classList.contains("max") || innerWidth < 700) return;
-    const x = e.clientX - w.offsetLeft, y = e.clientY - w.offsetTop; bar.setPointerCapture(e.pointerId);
-    bar.onpointermove = m => { w.style.left = m.clientX - x + "px"; w.style.top = Math.max(30, Math.min(innerHeight - 100, m.clientY - y)) + "px"; };
-    bar.onpointerup = () => bar.onpointermove = null;
-  };
-});
-document.querySelectorAll("[data-app]").forEach(b => b.onclick = () => openApp(b.dataset.app));
-const icons = [...document.querySelectorAll("#dock button")];
-$("#dock").onpointermove = e => icons.forEach(b => { const r = b.getBoundingClientRect(), k = Math.max(0, 1 - Math.abs(e.clientX - r.x - r.width / 2) / 140); b.style.setProperty("--s", 1 + k * .55); });
-$("#dock").onpointerleave = () => icons.forEach(b => b.style.setProperty("--s", 1));
+document.querySelectorAll("[data-go]").forEach(b => b.onclick = e => go(b.dataset.go, e));
+addEventListener("resize", slide);
+// Reflet du verre qui suit le pointeur.
+addEventListener("pointermove", e => { const g = e.target.closest(".glass, button"); if (!g) return; const r = g.getBoundingClientRect(); g.style.setProperty("--mx", e.clientX - r.x + "px"); g.style.setProperty("--my", e.clientY - r.y + "px"); });
 const tick = () => $("#clock").textContent = new Date().toLocaleString("fr-FR", { weekday: "short", hour: "2-digit", minute: "2-digit" });
 tick(); setInterval(tick, 15000);
 // Entrée : on plonge dans le O.
-[..."btwoscar"].forEach((c, i) => { const s = el("span", { textContent: c, ariaHidden: "true", id: i === 3 ? "o" : "" }); s.style.setProperty("--i", i); $("h1").append(s); });
+[..."btwoscar"].forEach((c, i) => { const s = el("span", { textContent: c, ariaHidden: "true", id: i === 3 ? "o" : "" }); s.style.setProperty("--i", i); $("#intro h1").append(s); });
 let entered = false;
-const letters = [...$("h1").children];
+const letters = [...$("#intro h1").children];
 letters.forEach((l, i) => { l.style.animation = "none"; anim(l, [{ opacity: 0, transform: "translateY(.7em) rotateX(-90deg) scale(.6)", filter: "blur(24px)" }, { opacity: 1, transform: "none", filter: "blur(0)" }], 1500, spring, 300 + i * 130); });
 anim($("#o"), [{ textShadow: "0 0 0 transparent", scale: 1 }, { textShadow: "0 0 50px var(--sun)", scale: 1.18, offset: .5 }, { textShadow: "0 0 0 transparent", scale: 1 }], 1400, "ease-in-out", 2500);
 async function enter() {
   if (entered) return; entered = true;
   letters.forEach(l => l.getAnimations().forEach(a => a.finish()));
-  const o = $("#o").getBoundingClientRect(), x = o.x + o.width / 2, y = o.y + o.height * .58, h = $("h1").getBoundingClientRect();
-  $("h1").style.transformOrigin = `${x - h.x}px ${y - h.y}px`;
+  const o = $("#o").getBoundingClientRect(), x = o.x + o.width / 2, y = o.y + o.height * .58, h = $("#intro h1").getBoundingClientRect();
+  $("#intro h1").style.transformOrigin = `${x - h.x}px ${y - h.y}px`;
   // Zoom exponentiel : la vitesse perçue reste régulière, et le bureau apparaît dans le trou du O.
   const far = Math.hypot(innerWidth, innerHeight), r0 = o.width * .3, end = far / r0;
   const steps = Array.from({ length: 41 }, (_, i) => { const t = i / 40, e = t < .5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2; return end ** e; });
   const run = (e, frames) => e.animate(frames, { duration: calm ? 1 : 3400, fill: "forwards" });
-  run($("h1"), steps.map(k => ({ transform: `scale(${k})` })));
+  run($("#intro h1"), steps.map(k => ({ transform: `scale(${k})` })));
   run($("#intro button"), [{ opacity: 1 }, { opacity: 0, offset: .15 }, { opacity: 0 }]);
-  anim($(".wall"), [{ transform: "scale(2.2) rotate(12deg)", filter: "blur(30px)" }, { transform: "none", filter: "blur(0)" }], 4200, smooth);
+  anim($(".wall"), [{ transform: "scale(2.2) rotate(12deg)" }, { transform: "none" }], 4200, smooth);
   await run($("#desk"), steps.map((k, i) => ({ clipPath: `circle(${i ? Math.min(r0 * k, far) : 0}px at ${x}px ${y}px)` }))).finished;
   $("#desk").getAnimations().forEach(a => a.cancel()); $("#desk").style.clipPath = "none"; $("#intro").remove();
-  anim($(".top"), [{ transform: "translateY(-100%)" }, { transform: "none" }], 1000);
-  anim($("#dock"), [{ translate: "-50% 140%" }, { translate: "-50% 0" }], 1100);
-  icons.forEach((b, i) => anim(b, [{ scale: 0, rotate: "-30deg" }, { scale: 1, rotate: "0deg" }], 900, spring, 250 + i * 90));
-  setTimeout(() => openApp(location.hash.slice(1) || "bienvenue"), calm ? 0 : 750);
+  slide();
+  anim($("#tabs"), [{ translate: "-50% -160%", scale: .6 }, { translate: "-50% 0", scale: 1 }], 1200);
+  reveal([...$("#s-home").querySelectorAll("h1, .lead, .app")]);
+  setTimeout(() => go(location.hash.slice(1)), 700);
 }
-if (reduced) $("#intro").append(el("button", { className: "ghost", textContent: calm ? "Activer les animations" : "Réduire les animations", onclick: e => { e.stopPropagation(); store("anim", calm ? "on" : "off"); location.reload(); } }));
 $("#intro").onclick = enter;
-setTimeout(enter, calm ? 2500 : 4200);
+setTimeout(enter, 4200);
 addEventListener("pointermove", e => { if (!calm) $(".wall").style.translate = `${(e.clientX / innerWidth - .5) * -40}px ${(e.clientY / innerHeight - .5) * -40}px`; });
 (async () => {
   try {
