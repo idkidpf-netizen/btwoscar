@@ -13,6 +13,9 @@ const reveal = list => list.forEach((e, i) => anim(e, [{ opacity: 0, transform: 
 let origin;
 addEventListener("click", e => { const t = e.target.closest(".doc,.tile"); if (t) origin = t.getBoundingClientRect(); }, true);
 const cache = new Map();
+const PATHS = { close: "M7 7l10 10M17 7L7 17", prev: "M14.500 6l-6 6 6 6", next: "M9.500 6l6 6-6 6", play: "M8 5.500v13l11-6.500z", pause: "M9 6v12M15 6v12", reset: "M5 12a7 7 0 1 0 2.200-5.100M7 3v4h4", cut: "M6 9a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM6 20a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM8 8.500L20 17M8 15.500L20 7" };
+const ico = name => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${PATHS[name]}"/></svg>`;
+function iconButton(name, label, onclick) { const b = el("button", { className: "round", title: label, ariaLabel: label, onclick }); b.innerHTML = ico(name); return b; }
 async function assemble(url) {
   if (!url.startsWith("/media/")) return url;
   const [path, query] = url.split("?"), q = new URLSearchParams(query), n = Number(q.get("n"));
@@ -23,7 +26,7 @@ const src = url => cache.get(url) || cache.set(url, assemble(url)).get(url);
 function picture(url, alt) {
   const img = el("img", { alt, className: "wait" });
   img.onload = () => img.classList.remove("wait");
-  img.onerror = () => { img.alt = `${alt} : image illisible`; img.classList.remove("wait"); };
+  img.onerror = () => { img.onerror = null; img.classList.remove("wait"); img.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 3' width='400' height='300'%3E%3Crect width='4' height='3' fill='%232a437a'/%3E%3C/svg%3E"; };
   if (!url) img.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 3'%3E%3Crect width='4' height='3' fill='%232a437a'/%3E%3C/svg%3E";
   if (url) src(url).then(u => img.src = u).catch(e => { img.alt = `${alt} : erreur ${e.message}`; });
   return img;
@@ -47,8 +50,8 @@ function modal(content, list, i, open) {
   const inset = () => from ? `inset(${from.top}px ${innerWidth - from.right}px ${innerHeight - from.bottom}px ${from.left}px round 16px)` : "inset(45% 45% 45% 45% round 40px)";
   const shut = async () => { await anim(d, [{ clipPath: "inset(0px 0px 0px 0px round 0px)", opacity: 1 }, { clipPath: inset(), opacity: 0 }], 550, smooth).finished; d.close(); };
   const go = step => open((i + step + list.length) % list.length, step);
-  const bar = el("div", { className: "bar" }, el("button", { className: "ghost", textContent: "Fermer", onclick: shut }));
-  if (list.length > 1) bar.append(el("button", { className: "ghost", textContent: "Précédent", onclick: () => go(-1) }), el("button", { className: "ghost", textContent: "Suivant", onclick: () => go(1) }));
+  const bar = el("div", { className: "bar" }, iconButton("close", "Fermer", shut));
+  if (list.length > 1) bar.append(el("div", { className: "pager" }, iconButton("prev", "Précédent", () => go(-1)), el("span", { textContent: `${i + 1} / ${list.length}` }), iconButton("next", "Suivant", () => go(1))));
   d.replaceChildren(bar, content);
   d.onclose = () => d.replaceChildren();
   d.oncancel = e => { e.preventDefault(); shut(); };
@@ -102,17 +105,17 @@ function editingDesk(list) {
     if (v) { if (func === "playVideo") v.play(); if (func === "pauseVideo") v.pause(); if (func === "setPlaybackRate") v.playbackRate = args[0]; if (func === "mute") v.muted = true; if (func === "unMute") v.muted = false; }
     else f?.contentWindow.postMessage(JSON.stringify({ event: "command", func, args }), "*");
   };
-  const chip = (label, fn) => el("button", { textContent: label, onclick: e => fn(e.currentTarget) });
+  const chip = (label, fn) => { const b = el("button", { onclick: e => fn(e.currentTarget) }); b.innerHTML = label; return b; };
   const title = el("input", { placeholder: "Ajouter un titre", ariaLabel: "Titre sur la vidéo", maxLength: 40, oninput: e => $("#overlay").textContent = e.target.value });
   const effects = [["Normal", ""], ["N&B", "grayscale(1)"], ["Cinéma", "contrast(1.25) saturate(.75)"], ["VHS", "sepia(.4) saturate(2) hue-rotate(-12deg) blur(.6px)"], ["Négatif", "invert(1)"]];
-  const cut = chip("✂ Cutter", b => { razor = !razor; b.ariaPressed = String(razor); });
+  const cut = chip(ico("cut") + "Cutter", b => { razor = !razor; b.ariaPressed = String(razor); });
   $("#toolbar")?.remove();
   $(".program").after(el("div", { id: "toolbar", className: "chips" },
-    chip("▶ Lecture", () => send("playVideo")), chip("❚❚ Pause", () => send("pauseVideo")),
+    chip(ico("play") + "Lecture", () => send("playVideo")), chip(ico("pause") + "Pause", () => send("pauseVideo")),
     ...[.5, 1, 2].map(n => chip(`${n}×`, () => send("setPlaybackRate", n))),
     chip("Son", () => send((muted = !muted) ? "mute" : "unMute")),
     ...effects.map(([n, f]) => chip(n, () => monitor.style.filter = f)),
-    title, cut, chip("◀ Déplacer", () => move(-1)), chip("Déplacer ▶", () => move(1)), chip("↺ Réinitialiser", () => { monitor.style.filter = ""; title.value = ""; $("#overlay").textContent = ""; montages(list); })));
+    title, cut, chip(ico("prev") + "Déplacer", () => move(-1)), chip("Déplacer" + ico("next"), () => move(1)), chip(ico("reset") + "Réinitialiser", () => { monitor.style.filter = ""; title.value = ""; $("#overlay").textContent = ""; montages(list); })));
   function move(step) {
     const clip = timeline.querySelector('.clip[aria-pressed="true"]');
     const other = step < 0 ? clip?.previousElementSibling : clip?.nextElementSibling;
@@ -166,7 +169,7 @@ function montages(list) {
   editingDesk(list);
 }
 // Bureau : fenêtres, icônes et dock.
-const NAMES = { affiches: "Affiches", montages: "Montages", galerie: "Galerie", finder: "Finder", contact: "Mail", livre: "Livre d’or" };
+const NAMES = { affiches: "Graphic Design", montages: "Montages", galerie: "Galerie", finder: "Finder", contact: "Mail", livre: "Livre d’or" };
 const win = id => document.getElementById("w-" + id), icon = id => $(`#icons [data-app="${id}"]`);
 const phone = () => innerWidth < 700;
 let top_ = 10;
@@ -219,7 +222,7 @@ function finder() {
   list.forEach((p, i) => {
     if (monthOf(p) !== month) { month = monthOf(p); out.push(el("h3", { textContent: new Date(month + "-15").toLocaleDateString("fr-FR", { month: "long", year: "numeric" }) }), el("div", { className: "files" })); }
     const yt = youtube(p.video);
-    out.at(-1).append(el("button", { className: "file tile", onclick: () => open(i) }, picture(p.image || (yt ? `https://i.ytimg.com/vi/${yt}/hqdefault.jpg` : ""), p.title), el("span", { textContent: p.title }), el("small", { textContent: p.kind })));
+    out.at(-1).append(el("button", { className: "file tile", onclick: () => open(i) }, picture(p.image || (yt ? `https://i.ytimg.com/vi/${yt}/hqdefault.jpg` : ""), p.title), el("span", { textContent: p.title }), el("small", { textContent: p.kind === "Affiche" ? "Graphic Design" : p.kind })));
   });
   $("#files").replaceChildren(...out);
   if (!list.length) $("#files").textContent = "Ce dossier est encore vide.";
@@ -270,7 +273,7 @@ setTimeout(enter, 2200);
     const d = await res.json(), of = (...k) => d.projects.filter(p => k.includes(p.kind));
     $("#visits").textContent = d.visits;
     $("#book").replaceChildren(...d.book.map(e => el("blockquote", {}, e.text, el("br"), el("strong", { textContent: e.name }))));
-    of("Affiche").length ? affiches(of("Affiche")) : $("#ps").textContent = "Les premières affiches arrivent bientôt.";
+    of("Affiche").length ? affiches(of("Affiche")) : $("#ps").textContent = "Les premiers visuels arrivent bientôt.";
     montages(of("Montage"));
     all = d.projects; finder();
     const extra = await galerie(of("Photo", "Vidéo"));
