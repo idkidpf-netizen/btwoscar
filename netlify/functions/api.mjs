@@ -50,7 +50,7 @@ export default async req => {
     if (a === "project") {
       const title = clip(body.title, 90);
       if (!title) return json({ error: "Titre requis" }, 400);
-      await db.setJSON("proj/" + id, { id, date, title, text: clip(body.text, 600), kind: clip(body.kind, 20), image: safeUrl(body.image), video: safeUrl(body.video) });
+      await db.setJSON("proj/" + id, { id, date, title, text: clip(body.text, 600), kind: clip(body.kind, 20), when: /^\d{4}-(0[1-9]|1[0-2])$/.test(body.when) ? body.when : "", image: safeUrl(body.image), video: safeUrl(body.video) });
       return json({ ok: true });
     }
     if (a === "approve") {
@@ -63,7 +63,7 @@ export default async req => {
   if (a === "inbox") return json({ messages: await all("msg/"), book: await all("book/"), projects: await all("proj/") });
   if (m === "DELETE" && ["proj", "msg", "book"].includes(a)) {
     const img = a === "proj" && (await db.get("proj/" + b, { type: "json" }))?.image;
-    if (img) for (const x of (await db.list({ prefix: `img/${img.split("/")[2]}/` })).blobs) await db.delete(x.key);
+    if (img) for (const x of (await db.list({ prefix: `img/${img.split("?")[0].split("/")[2]}/` })).blobs) await db.delete(x.key);
     await db.delete(`${a}/${b}`); return json({ ok: true }); }
   return json({}, 404);
 };

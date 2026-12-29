@@ -9,7 +9,7 @@ document.documentElement.classList.add("motion");
 const spring = CSS.supports("animation-timing-function", "linear(0,1)") ? `linear(${Array.from({ length: 60 }, (_, i) => { const t = i / 59; return (1 - Math.exp(-7.5 * t) * (Math.cos(9 * t) + .83 * Math.sin(9 * t))).toFixed(4); })},1)` : "cubic-bezier(.3,1.3,.4,1)";
 const smooth = "cubic-bezier(.32,.72,0,1)";
 function anim(e, frames, duration = 800, easing = spring, delay = 0) { return e.animate(frames, { duration: calm ? 1 : duration, delay: calm ? 0 : delay, easing, fill: "backwards" }); }
-const reveal = list => list.forEach((e, i) => anim(e, [{ opacity: 0, transform: "translateY(40px) scale(.86)", filter: "blur(12px)" }, { opacity: 1, transform: "none", filter: "blur(0)" }], 900, spring, 120 + Math.min(i, 14) * 70));
+const reveal = list => list.forEach((e, i) => anim(e, [{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], 420, smooth, Math.min(i, 12) * 35));
 let origin;
 addEventListener("click", e => { const t = e.target.closest(".doc,.tile"); if (t) origin = t.getBoundingClientRect(); }, true);
 const cache = new Map();
@@ -112,7 +112,12 @@ function editingDesk(list) {
     ...[.5, 1, 2].map(n => chip(`${n}×`, () => send("setPlaybackRate", n))),
     chip("Son", () => send((muted = !muted) ? "mute" : "unMute")),
     ...effects.map(([n, f]) => chip(n, () => monitor.style.filter = f)),
-    title, cut, chip("↺ Réinitialiser", () => { monitor.style.filter = ""; title.value = ""; $("#overlay").textContent = ""; montages(list); })));
+    title, cut, chip("◀ Déplacer", () => move(-1)), chip("Déplacer ▶", () => move(1)), chip("↺ Réinitialiser", () => { monitor.style.filter = ""; title.value = ""; $("#overlay").textContent = ""; montages(list); })));
+  function move(step) {
+    const clip = timeline.querySelector('.clip[aria-pressed="true"]');
+    const other = step < 0 ? clip?.previousElementSibling : clip?.nextElementSibling;
+    if (other) step < 0 ? other.before(clip) : other.after(clip);
+  }
   const wire = clip => {
     const play = clip.onclick; clip.draggable = true;
     clip.onclick = e => {
@@ -141,11 +146,12 @@ function affiches(list) {
 }
 async function galerie(projects) {
   const drive = await fetch("/drive").then(r => r.ok ? r.json() : { files: [] }).catch(() => ({ files: [] }));
-  const list = [...(drive.files || []).map(f => ({ title: f.name, image: `https://drive.google.com/thumbnail?id=${f.id}&sz=w600`, full: `https://drive.google.com/thumbnail?id=${f.id}&sz=w2400`, video: f.mimeType.startsWith("video/") ? `https://drive.google.com/file/d/${f.id}/preview` : "" })), ...projects];
+  const list = [...(drive.files || []).map(f => ({ title: f.name, image: `https://drive.google.com/thumbnail?id=${f.id}&sz=w600`, full: `https://drive.google.com/thumbnail?id=${f.id}&sz=w2400`, kind: f.mimeType.startsWith("video/") ? "Vidéo" : "Photo", date: Date.parse(f.createdTime), video: f.mimeType.startsWith("video/") ? `https://drive.google.com/file/d/${f.id}/preview` : "" })), ...projects];
   const open = i => { const p = list[i]; modal(el("div", { className: "stage" }, p.video ? player(p.video, p.title) : picture(p.full || p.image, p.title)), list, i, open); };
   $("#grid").replaceChildren(...list.map((p, i) => el("button", { className: "tile rise" + (p.video ? " isvideo" : ""), ariaLabel: p.title, onclick: () => open(i) }, picture(p.image, p.title))));
   if (!list.length) $("#grid").textContent = "La galerie se remplit bientôt.";
   $("#size").oninput = e => $("#grid").style.setProperty("--tile", e.target.value + "px");
+  return list.filter(p => !p.id);
 }
 function montages(list) {
   if (!list.length) return $("#tl").textContent = "La timeline est encore vide.";
@@ -159,42 +165,72 @@ function montages(list) {
   $("#tl").replaceChildren(...list.map((p, i) => { const b = el("button", { className: "clip rise", onclick: () => play(p, b) }, thumb(p), el("span", { textContent: p.title })); b.style.animationDelay = i * 80 + "ms"; return b; }));
   editingDesk(list);
 }
-// Espaces : chaque onglet remplace tout le site (décor, titre, adresse).
-const NAMES = { home: "Accueil", affiches: "Affiches", montages: "Montages", galerie: "Galerie", contact: "Contact", livre: "Livre d’or" };
-const space = id => document.getElementById("s-" + id);
-let current = "home", stack = 1;
-function slide() {
-  const b = $(`#tabs [data-go="${current}"]`), p = $("#pill");
-  p.style.width = b.offsetWidth + "px"; p.style.translate = b.offsetLeft + "px";
-  $("#tabs").scrollTo({ left: b.offsetLeft - 60, behavior: "smooth" });
+// Bureau : fenêtres, icônes et dock.
+const NAMES = { affiches: "Affiches", montages: "Montages", galerie: "Galerie", finder: "Finder", contact: "Mail", livre: "Livre d’or" };
+const win = id => document.getElementById("w-" + id), icon = id => $(`#icons [data-app="${id}"]`);
+const phone = () => innerWidth < 700;
+let top_ = 10;
+function focusWin(w) { w.style.zIndex = ++top_; $("#current").textContent = w.dataset.title; }
+function towards(w, id) {
+  const a = (icon(id) || $("#dock")).getBoundingClientRect(), b = w.getBoundingClientRect();
+  return { opacity: 0, transform: `translate(${a.x + a.width / 2 - b.x - b.width / 2}px,${a.y + a.height / 2 - b.y - b.height / 2}px) scale(.1)` };
 }
-function go(id, event) {
-  if (!NAMES[id] || id === current) return;
-  const old = space(current), next = space(id), x = event?.clientX ?? innerWidth / 2, y = event?.clientY ?? 40;
-  current = id;
-  if (id !== "montages") { $("#monitor").replaceChildren(el("p", { textContent: "Choisis un clip dans la timeline." })); $("#meta").replaceChildren(); }
-  next.hidden = false; next.style.zIndex = ++stack; next.scrollTop = 0;
-  document.body.dataset.space = id;
-  document.title = `${NAMES[id]} · btwoscar`;
-  history.replaceState(null, "", id === "home" ? "/" : "#" + id);
-  slide();
-  anim(old, [{ transform: "none", filter: "blur(0)" }, { transform: "scale(.88)", filter: "blur(18px)" }], 1100, smooth);
-  anim(next, [{ clipPath: `circle(0px at ${x}px ${y}px)` }, { clipPath: `circle(${Math.hypot(innerWidth, innerHeight)}px at ${x}px ${y}px)` }], 1100, smooth)
-    .finished.then(() => { if (current !== old.id.slice(2)) old.hidden = true; });
-  reveal([...next.querySelectorAll("h1, .lead, .app, .menubar, h3, .doc, .tile, .clip, .program, form > *, blockquote")]);
+function openApp(id) {
+  const w = win(id); if (!w) return;
+  if (w.hidden) {
+    w.hidden = false;
+    anim(w, [towards(w, id), { opacity: 1, transform: "none" }], 420, smooth);
+    if (!$(`#open [data-app="${id}"]`)) { const b = el("button", { className: "running", textContent: NAMES[id], onclick: () => openApp(id) }); b.dataset.app = id; $("#open").append(b); }
+  }
+  focusWin(w);
 }
-document.querySelectorAll("[data-go]").forEach(b => b.onclick = e => go(b.dataset.go, e));
-addEventListener("resize", slide);
-// Reflet du verre qui suit le pointeur.
-addEventListener("pointermove", e => { const g = e.target.closest(".glass, button"); if (!g) return; const r = g.getBoundingClientRect(); g.style.setProperty("--mx", e.clientX - r.x + "px"); g.style.setProperty("--my", e.clientY - r.y + "px"); });
-const tick = () => $("#clock").textContent = new Date().toLocaleString("fr-FR", { weekday: "short", hour: "2-digit", minute: "2-digit" });
-tick(); setInterval(tick, 15000);
-// Entrée : on plonge dans le O.
-[..."btwoscar"].forEach((c, i) => { const s = el("span", { textContent: c, ariaHidden: "true", id: i === 3 ? "o" : "" }); s.style.setProperty("--i", i); $("#intro h1").append(s); });
-let entered = false;
+async function closeApp(id, quit) {
+  const w = win(id);
+  await anim(w, [{ opacity: 1, transform: "none" }, quit ? { opacity: 0, transform: "scale(.96)" } : towards(w, id)], quit ? 160 : 380, smooth).finished;
+  w.hidden = true; $("#current").textContent = "Bureau";
+  if (quit) $(`#open [data-app="${id}"]`)?.remove();
+  if (id === "montages") { $("#monitor").replaceChildren(el("p", { textContent: "Choisis un clip dans la timeline." })); $("#meta").replaceChildren(); }
+}
+document.querySelectorAll(".win").forEach((w, n) => {
+  const id = w.id.slice(2), bar = w.querySelector(".title");
+  w.style.left = `max(12px, ${5 + n * 3}vw)`; w.style.top = 44 + n * 12 + "px";
+  const dot = (c, label, fn) => el("button", { className: "dot " + c, ariaLabel: label, title: label, onclick: fn });
+  bar.prepend(el("div", { className: "lights" }, dot("red", "Fermer", () => closeApp(id, true)), dot("amber", "Réduire", () => closeApp(id)), dot("green", "Agrandir", () => w.classList.toggle("max"))));
+  w.addEventListener("pointerdown", () => focusWin(w));
+  bar.onpointerdown = e => {
+    if (e.target.closest("button") || w.classList.contains("max") || phone()) return;
+    const x = e.clientX - w.offsetLeft, y = e.clientY - w.offsetTop; bar.setPointerCapture(e.pointerId);
+    bar.onpointermove = m => { w.style.left = Math.max(80 - w.offsetWidth, Math.min(innerWidth - 80, m.clientX - x)) + "px"; w.style.top = Math.max(30, Math.min(innerHeight - 120, m.clientY - y)) + "px"; };
+    bar.onpointerup = bar.onpointercancel = () => bar.onpointermove = null;
+  };
+});
+document.querySelectorAll("#icons [data-app], .menus [data-app], #dock [data-app]").forEach(b => b.onclick = () => openApp(b.dataset.app));
+function toast(message) { const t = $("#toast"); t.textContent = message; t.hidden = false; clearTimeout(t.timer); t.timer = setTimeout(() => t.hidden = true, 5000); anim(t, [{ transform: "translateX(120%)" }, { transform: "none" }], 450, smooth); }
+$("#discord").onclick = async () => { try { await navigator.clipboard.writeText("16bp"); toast("Pseudo « 16bp » copié. Ajoute-moi sur Discord !"); } catch { toast("Ajoute-moi sur Discord : 16bp"); } };
+const tick = () => { const d = new Date(); $("#clock").textContent = `${d.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" })}  ${d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`; };
+tick(); setInterval(tick, 5000);
+// Finder : tout ce qui a été publié, rangé par mois.
+const monthOf = p => p.when || new Date(p.date).toISOString().slice(0, 7);
+let all = [], filter = "", newest = true;
+function finder() {
+  const list = all.filter(p => !filter || p.kind === filter).sort((a, b) => (monthOf(a).localeCompare(monthOf(b)) || a.date - b.date) * (newest ? -1 : 1));
+  const open = i => { const p = list[i]; modal(el("div", { className: "stage" }, p.video ? player(p.video, p.title) : picture(p.full || p.image, p.title), el("h3", { textContent: p.title }), el("p", { textContent: p.text || "" })), list, i, open); };
+  const out = []; let month;
+  list.forEach((p, i) => {
+    if (monthOf(p) !== month) { month = monthOf(p); out.push(el("h3", { textContent: new Date(month + "-15").toLocaleDateString("fr-FR", { month: "long", year: "numeric" }) }), el("div", { className: "files" })); }
+    const yt = youtube(p.video);
+    out.at(-1).append(el("button", { className: "file tile", onclick: () => open(i) }, picture(p.image || (yt ? `https://i.ytimg.com/vi/${yt}/hqdefault.jpg` : ""), p.title), el("span", { textContent: p.title }), el("small", { textContent: p.kind })));
+  });
+  $("#files").replaceChildren(...out);
+  if (!list.length) $("#files").textContent = "Ce dossier est encore vide.";
+}
+document.querySelectorAll("[data-filter]").forEach(b => b.onclick = () => { filter = b.dataset.filter; document.querySelectorAll("[data-filter]").forEach(x => x.ariaPressed = String(x === b)); finder(); });
+$("#order").onclick = e => { newest = !newest; e.target.textContent = newest ? "Du plus récent au plus ancien" : "Du plus ancien au plus récent"; finder(); };
+// Entrée par le « o ».
+[..."btwoscar"].forEach((c, i) => $("#intro h1").append(el("span", { textContent: c, ariaHidden: "true", id: i === 3 ? "o" : "" })));
 const letters = [...$("#intro h1").children];
-letters.forEach((l, i) => { l.style.animation = "none"; anim(l, [{ opacity: 0, transform: "translateY(.7em) rotateX(-90deg) scale(.6)", filter: "blur(24px)" }, { opacity: 1, transform: "none", filter: "blur(0)" }], 1500, spring, 300 + i * 130); });
-anim($("#o"), [{ scale: 1 }, { scale: 1.12, offset: .5 }, { scale: 1 }], 800, "ease-in-out", 1800);
+letters.forEach((l, i) => anim(l, [{ opacity: 0, transform: "translateY(.3em)" }, { opacity: 1, transform: "none" }], 700, smooth, 150 + i * 70));
+let entered = false;
 // Zoom dessiné sur un canvas : texte net, et le trou du O avance exactement avec lui.
 async function enter() {
   if (entered) return; entered = true;
@@ -219,44 +255,39 @@ async function enter() {
   }
   draw(0);
   $("#intro").replaceChildren(c); $("#desk").style.clipPath = "none";
-  slide();
-  anim($("#s-home"), [{ transform: "scale(1.18)" }, { transform: "none" }], DURATION + 300, smooth);
-  anim($("#tabs"), [{ translate: "-50% -160%", scale: .6 }, { translate: "-50% 0", scale: 1 }], 900, spring, DURATION * .7);
-  await new Promise(done => {
-    let start;
-    requestAnimationFrame(function frame(now) {
-      start ??= now; const t = Math.min(1, (now - start) / DURATION);
-      draw(t); t < 1 ? requestAnimationFrame(frame) : done();
-    });
-  });
+  anim($("#desk"), [{ transform: "scale(1.08)" }, { transform: "none" }], DURATION, smooth);
+  await new Promise(done => { let start; requestAnimationFrame(function frame(now) { start ??= now; const t = Math.min(1, (now - start) / DURATION); draw(t); t < 1 ? requestAnimationFrame(frame) : done(); }); });
   $("#intro").remove();
-  go(location.hash.slice(1));
+  openApp(location.hash.slice(1));
 }
 $("#intro").onclick = enter;
-setTimeout(enter, 2800);
-addEventListener("pointermove", e => { if (!calm) $(".wall").style.translate = `${(e.clientX / innerWidth - .5) * -40}px ${(e.clientY / innerHeight - .5) * -40}px`; });
+setTimeout(enter, 2200);
 (async () => {
   try {
     const seen = "seen" + new Date().toDateString();
     if (!store(seen)) { await post("/api/visit"); store(seen, 1); }
-    const d = await (await fetch("/api/data")).json(), of = (...k) => d.projects.filter(p => k.includes(p.kind));
+    const res = await fetch("/api/data"); if (!res.ok) throw Error(res.status);
+    const d = await res.json(), of = (...k) => d.projects.filter(p => k.includes(p.kind));
     $("#visits").textContent = d.visits;
     $("#book").replaceChildren(...d.book.map(e => el("blockquote", {}, e.text, el("br"), el("strong", { textContent: e.name }))));
     of("Affiche").length ? affiches(of("Affiche")) : $("#ps").textContent = "Les premières affiches arrivent bientôt.";
     montages(of("Montage"));
-    await galerie(of("Photo", "Vidéo"));
-  } catch { for (const id of ["#ps", "#tl", "#grid"]) $(id).textContent = "Impossible de charger les travaux. Recharge la page."; }
+    all = d.projects; finder();
+    const extra = await galerie(of("Photo", "Vidéo"));
+    all = [...d.projects, ...extra]; finder();
+  } catch { for (const id of ["#ps", "#tl", "#grid", "#files"]) $(id).textContent = "Impossible de charger les travaux. Recharge la page."; }
 })();
 document.querySelectorAll("form[data-to]").forEach(f => f.onsubmit = async e => {
   e.preventDefault(); const out = f.querySelector("output");
   try { await post("/api/" + f.dataset.to, Object.fromEntries(new FormData(f))); f.reset(); out.textContent = f.dataset.to === "book" ? "Merci ! Ton mot apparaîtra après validation." : "Message envoyé."; }
   catch { out.textContent = "L’envoi a échoué. Réessaie dans un instant."; }
 });
+
 $("#mail").onsubmit = e => {
   e.preventDefault(); const f = e.target, d = Object.fromEntries(new FormData(f));
-  const q = new URLSearchParams({ view: "cm", fs: 1, to: "btwoscar444@gmail.com", su: `Message de ${d.name} depuis btwoscar`, body: `${d.text}\n\n${d.name}\n${d.email}` });
-  window.open("https://mail.google.com/mail/?" + q, "_blank", "noopener");
+  const subject = `Message de ${d.name} depuis btwoscar`, body = `${d.text}\n\n${d.name}\n${d.email}`;
+  if (matchMedia("(pointer:coarse)").matches) location.href = `mailto:btwoscar444@gmail.com?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  else window.open("https://mail.google.com/mail/?" + new URLSearchParams({ view: "cm", fs: 1, to: "btwoscar444@gmail.com", su: subject, body }), "_blank", "noopener");
   post("/api/message", d).catch(() => {});
-  f.querySelector("output").textContent = "Gmail s’ouvre dans un nouvel onglet : clique sur Envoyer pour me transmettre le message.";
+  f.querySelector("output").textContent = "Ton message est prêt dans ta messagerie : clique sur Envoyer.";
 };
-$("#discord").onclick = async e => { const b = e.currentTarget; try { await navigator.clipboard.writeText("16bp"); b.textContent = "16bp copié, ajoute-moi !"; } catch { b.textContent = "Discord : 16bp"; } };
