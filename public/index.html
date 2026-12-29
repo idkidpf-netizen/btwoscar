@@ -1,0 +1,11 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,800&family=DM+Sans:wght@400;600&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css">
+<title>btwoscar, graphisme, montage et photo</title></head><body><div id="head"></div>
+<nav><a href="#travaux">Travaux</a><a href="#contact">Contact</a><a href="#livre">Livre d’or</a></nav>
+<header><h1 aria-label="btwoscar"></h1><p>Affiches, montages vidéo, photos et vidéos.</p>
+<div><a class="btn" href="#travaux">Voir mes travaux</a></div><br><br>
+<div class="clips" aria-hidden="true"><i style="--w:3;--c:var(--blue)"></i><i style="--w:1;--c:var(--sun)"></i><i style="--w:4;--c:var(--panel)"></i><i style="--w:2;--c:var(--blue)"></i></div></header>
+<main><section id="travaux"><h2>Travaux</h2><div class="row" id="filters"></div><div class="grid" id="grid">Chargement…</div></section>
+<section id="contact"><h2>Contact</h2><form data-to="message"><input name="name" placeholder="Ton nom" aria-label="Nom" required maxlength="60"><input name="email" type="email" placeholder="Ton e-mail" aria-label="E-mail" required><textarea name="text" rows="5" placeholder="Ton message" aria-label="Message" required maxlength="3000"></textarea><input class="trap" name="site" tabindex="-1" autocomplete="off" aria-hidden="true"><button>Envoyer le message</button><output></output></form></section>
+<section id="livre"><h2>Livre d’or</h2><form data-to="book"><input name="name" placeholder="Ton nom" aria-label="Nom" required maxlength="60"><textarea name="text" placeholder="Un petit mot" aria-label="Mot" required maxlength="300"></textarea><input class="trap" name="site" tabindex="-1" autocomplete="off" aria-hidden="true"><button>Signer le livre</button><output></output></form><div id="book"></div>
+<p><span id="visits">0</span> visites. <a href="/admin.html">Admin</a></p></section></main>
+<dialog id="zoom" onclick="this.close()"><img alt=""></dialog><script src="/app.js"></script></body></html>
