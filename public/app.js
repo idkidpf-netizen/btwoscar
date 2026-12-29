@@ -169,21 +169,29 @@ function montages(list) {
   editingDesk(list);
 }
 // Bureau : fenêtres, icônes et dock.
-const NAMES = { affiches: "Graphic Design", montages: "Montages", galerie: "Galerie", finder: "Finder", contact: "Mail", livre: "Livre d’or" };
+const NAMES = { notes: "Bloc-notes", affiches: "Graphic Design", montages: "Montages", galerie: "Galerie", finder: "Finder", contact: "Mail", livre: "Livre d’or" };
 const win = id => document.getElementById("w-" + id), icon = id => $(`#icons [data-app="${id}"]`);
 const phone = () => innerWidth < 700;
 let top_ = 10;
 function focusWin(w) { w.style.zIndex = ++top_; $("#current").textContent = w.dataset.title; }
 function towards(w, id) {
-  const a = (icon(id) || $("#dock")).getBoundingClientRect(), b = w.getBoundingClientRect();
+  const a = (dockOf(id) || icon(id) || $("#dock")).getBoundingClientRect(), b = w.getBoundingClientRect();
   return { opacity: 0, transform: `translate(${a.x + a.width / 2 - b.x - b.width / 2}px,${a.y + a.height / 2 - b.y - b.height / 2}px) scale(.1)` };
+}
+const dockOf = id => id === "contact" ? $(".d-mail") : $(`#open [data-app="${id}"]`);
+function addDock(id) {
+  if (id === "contact") return $(".d-mail").classList.add("on");
+  if (dockOf(id)) return;
+  const b = el("button", { className: "running on", title: NAMES[id], ariaLabel: NAMES[id], onclick: () => openApp(id) }, el("img", { src: id.startsWith("dossier") ? "/icons/app-folder.svg" : `/icons/app-${id}.svg`, alt: "" }));
+  b.dataset.app = id; $("#open").append(b);
+  anim(b, [{ transform: "scale(0)" }, { transform: "scale(1.2)", offset: .7 }, { transform: "none" }], 450, "ease-out");
 }
 function openApp(id) {
   const w = win(id); if (!w) return;
   if (w.hidden) {
     w.hidden = false;
     anim(w, [towards(w, id), { opacity: 1, transform: "none" }], 420, smooth);
-    if (!$(`#open [data-app="${id}"]`)) { const b = el("button", { className: "running", textContent: NAMES[id], onclick: () => openApp(id) }); b.dataset.app = id; $("#open").append(b); }
+    addDock(id);
   }
   focusWin(w);
 }
@@ -191,10 +199,10 @@ async function closeApp(id, quit) {
   const w = win(id);
   await anim(w, [{ opacity: 1, transform: "none" }, quit ? { opacity: 0, transform: "scale(.96)" } : towards(w, id)], quit ? 160 : 380, smooth).finished;
   w.hidden = true; $("#current").textContent = "Bureau";
-  if (quit) $(`#open [data-app="${id}"]`)?.remove();
+  if (quit) { $(`#open [data-app="${id}"]`)?.remove(); if (id === "contact") $(".d-mail").classList.remove("on"); }
   if (id === "montages") { $("#monitor").replaceChildren(el("p", { textContent: "Choisis un clip dans la timeline." })); $("#meta").replaceChildren(); }
 }
-document.querySelectorAll(".win").forEach((w, n) => {
+function setupWin(w, n) {
   const id = w.id.slice(2), bar = w.querySelector(".title");
   w.style.left = `max(12px, ${5 + n * 3}vw)`; w.style.top = 44 + n * 12 + "px";
   const dot = (c, label, fn) => el("button", { className: "dot " + c, ariaLabel: label, title: label, onclick: fn });
@@ -206,8 +214,9 @@ document.querySelectorAll(".win").forEach((w, n) => {
     bar.onpointermove = m => { w.style.left = Math.max(80 - w.offsetWidth, Math.min(innerWidth - 80, m.clientX - x)) + "px"; w.style.top = Math.max(30, Math.min(innerHeight - 120, m.clientY - y)) + "px"; };
     bar.onpointerup = bar.onpointercancel = () => bar.onpointermove = null;
   };
-});
-document.querySelectorAll("#icons [data-app], .menus [data-app], #dock [data-app]").forEach(b => b.onclick = () => openApp(b.dataset.app));
+}
+document.querySelectorAll(".win").forEach(setupWin);
+document.querySelectorAll(".menus [data-app], #dock [data-app]").forEach(b => b.onclick = () => openApp(b.dataset.app));
 function toast(message) { const t = $("#toast"); t.textContent = message; t.hidden = false; clearTimeout(t.timer); t.timer = setTimeout(() => t.hidden = true, 5000); anim(t, [{ transform: "translateX(120%)" }, { transform: "none" }], 450, smooth); }
 $("#discord").onclick = async () => { try { await navigator.clipboard.writeText("16bp"); toast("Pseudo « 16bp » copié. Ajoute-moi sur Discord !"); } catch { toast("Ajoute-moi sur Discord : 16bp"); } };
 const tick = () => { const d = new Date(); $("#clock").textContent = `${d.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" })}  ${d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`; };
@@ -294,3 +303,77 @@ $("#mail").onsubmit = e => {
   post("/api/message", d).catch(() => {});
   f.querySelector("output").textContent = "Ton message est prêt dans ta messagerie : clique sur Envoyer.";
 };
+
+// Bureau libre : icônes déplaçables, dossiers, fonds d’écran. Rien n’est enregistré.
+const desktop = $("#icons"), folders = new Map();
+let folderCount = 0, wallpaper = 0;
+function free() {
+  if (desktop.classList.contains("free")) return;
+  const items = [...desktop.children], spots = items.map(b => b.getBoundingClientRect());
+  desktop.classList.add("free");
+  const base = desktop.getBoundingClientRect();
+  items.forEach((b, i) => { b.style.left = spots[i].x - base.x + "px"; b.style.top = spots[i].y - base.y + "px"; });
+}
+function tidy() { desktop.classList.remove("free"); [...desktop.children].forEach(b => b.style.left = b.style.top = ""); }
+function place(b, x = 16, y = 16) {
+  desktop.append(b);
+  if (!desktop.classList.contains("free")) return;
+  b.style.left = Math.max(0, Math.min(desktop.clientWidth - 100, x)) + "px"; b.style.top = Math.max(0, Math.min(desktop.clientHeight - 100, y)) + "px";
+}
+function movable(b) {
+  let moved = false;
+  b.onpointerdown = e => {
+    if (e.button) return;
+    const sx = e.clientX, sy = e.clientY; let dx, dy; moved = false;
+    b.setPointerCapture(e.pointerId);
+    b.onpointermove = m => {
+      if (!moved) {
+        if (Math.hypot(m.clientX - sx, m.clientY - sy) < 8) return;
+        free(); moved = true; dx = sx - b.offsetLeft; dy = sy - b.offsetTop;
+      }
+      b.style.left = Math.max(0, Math.min(desktop.clientWidth - b.offsetWidth, m.clientX - dx)) + "px"; b.style.top = Math.max(0, Math.min(desktop.clientHeight - b.offsetHeight, m.clientY - dy)) + "px";
+    };
+    b.onpointerup = b.onpointercancel = () => {
+      b.onpointermove = null;
+      if (!moved || folders.has(b.dataset.app)) return;
+      const a = b.getBoundingClientRect(), cx = a.x + a.width / 2, cy = a.y + a.height / 2;
+      const target = [...desktop.children].find(f => { if (!folders.has(f.dataset.app)) return false; const r = f.getBoundingClientRect(); return cx > r.left && cx < r.right && cy > r.top && cy < r.bottom; });
+      if (target) { const id = target.dataset.app; b.remove(); folders.get(id).push(b); renderFolder(id); toast(`Rangé dans « ${NAMES[id]} »`); }
+    };
+  };
+  b.onclick = () => { if (moved) { moved = false; return; } openApp(b.dataset.app); };
+}
+[...desktop.children].forEach(movable);
+function renderFolder(id) {
+  const items = folders.get(id), list = win(id).querySelector(".files");
+  list.replaceChildren(...items.map(b => el("div", { className: "file" },
+    el("button", { className: "open", onclick: () => openApp(b.dataset.app) }, el("img", { src: b.querySelector("img").src, alt: "" }), el("span", { textContent: NAMES[b.dataset.app] || b.textContent })),
+    el("button", { textContent: "Sortir", onclick: () => { items.splice(items.indexOf(b), 1); place(b); renderFolder(id); } }))));
+  if (!items.length) list.textContent = "Glisse une icône du bureau sur ce dossier.";
+}
+function newFolder() {
+  const id = `dossier${++folderCount}`; NAMES[id] = `Dossier ${folderCount}`; folders.set(id, []);
+  const label = el("span", { textContent: NAMES[id] });
+  const b = el("button", {}, el("img", { className: "ic", src: "/icons/app-folder.svg", alt: "", draggable: false }), label); b.dataset.app = id;
+  const title = el("b", { textContent: NAMES[id] });
+  const name = el("input", { value: NAMES[id], maxLength: 24, ariaLabel: "Nom du dossier", oninput: () => { NAMES[id] = name.value.trim() || "Dossier"; label.textContent = title.textContent = w.dataset.title = NAMES[id]; const d = dockOf(id); if (d) d.title = d.ariaLabel = NAMES[id]; } });
+  const remove = el("button", { textContent: "Supprimer le dossier", onclick: async () => { await closeApp(id, true); folders.get(id).forEach(x => place(x)); folders.delete(id); b.remove(); w.remove(); } });
+  const w = el("div", { className: "win small", id: "w-" + id, hidden: true }, el("div", { className: "title" }, title), el("div", { className: "body" }, name, el("div", { className: "files" }), remove));
+  w.dataset.title = NAMES[id];
+  $("#desk").insertBefore(w, $("#dock")); setupWin(w, folderCount);
+  movable(b); place(b, 24, 24 + (folderCount - 1) % 4 * 100); renderFolder(id);
+}
+const menu = $("#ctx");
+function showMenu(x, y) { menu.hidden = false; menu.style.left = Math.min(x, innerWidth - menu.offsetWidth - 8) + "px"; menu.style.top = Math.min(y, innerHeight - menu.offsetHeight - 8) + "px"; }
+$("#desk").oncontextmenu = e => { if (e.target.closest(".win, #dock, .top")) return; e.preventDefault(); showMenu(e.clientX, e.clientY); };
+$("#more").onclick = e => { e.stopPropagation(); menu.hidden ? showMenu(innerWidth, 32) : menu.hidden = true; };
+addEventListener("pointerdown", e => { if (!e.target.closest("#ctx, #more")) menu.hidden = true; });
+menu.onclick = e => {
+  const action = e.target.dataset.action; if (!action) return; menu.hidden = true;
+  if (action === "folder") newFolder();
+  if (action === "note") openApp("notes");
+  if (action === "tidy") tidy();
+  if (action === "wall") $(".wallpaper").dataset.theme = wallpaper = (wallpaper + 1) % 3;
+};
+let width = innerWidth;
+addEventListener("resize", () => { if (innerWidth !== width) { width = innerWidth; tidy(); } });
